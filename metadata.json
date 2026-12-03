@@ -1,0 +1,6 @@
+{
+  "name": "Smart Electricity Bill Predictor",
+  "description": "Commercial electricity bill estimation, PKR residential and commercial tariff management, usage analytics, and printable PDF bill slips powered by Firebase.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

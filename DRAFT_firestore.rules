@@ -1,0 +1,452 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function incoming() {
+      return request.resource.data;
+    }
+    function existing() {
+      return resource.data;
+    }
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+    function isBootstrapAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'rehanarshad2127@gmail.com';
+    }
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isSignedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.status == 'active'
+      );
+    }
+    function isActiveUser() {
+      return isSignedIn() && (
+        !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active'
+      );
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'fullName', 'email', 'phone', 'role', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'fullName', 'email', 'phone', 'role', 'status', 'address', 'meterNumber', 'preferredCategory', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.phone is string && data.phone.size() <= 30
+        && data.role in ['USER', 'ADMIN']
+        && data.status in ['active', 'deactivated']
+        && (!data.keys().hasAny(['address']) || (data.address is string && data.address.size() <= 200))
+        && (!data.keys().hasAny(['meterNumber']) || (data.meterNumber is string && data.meterNumber.size() <= 50))
+        && (!data.keys().hasAny(['preferredCategory']) || data.preferredCategory in ['Residential', 'Commercial'])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'fullName', 'accessLevel', 'grantedBy', 'grantedByEmail', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'fullName', 'accessLevel', 'grantedBy', 'grantedByEmail', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100
+        && data.accessLevel in ['SUPER_ADMIN', 'ADMIN']
+        && data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128
+        && data.grantedByEmail is string && data.grantedByEmail.size() >= 5 && data.grantedByEmail.size() <= 160
+        && data.status == 'active'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRequest(data) {
+      return data.keys().hasAll(['id', 'uid', 'fullName', 'email', 'department', 'reason', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'uid', 'fullName', 'email', 'department', 'reason', 'status', 'reviewedBy', 'reviewedByEmail', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.uid)
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.department is string && data.department.size() >= 2 && data.department.size() <= 100
+        && data.reason is string && data.reason.size() >= 10 && data.reason.size() <= 500
+        && data.status in ['pending', 'approved', 'revoked', 'rejected']
+        && (!data.keys().hasAny(['reviewedBy']) || (data.reviewedBy is string && data.reviewedBy.size() <= 128))
+        && (!data.keys().hasAny(['reviewedByEmail']) || (data.reviewedByEmail is string && data.reviewedByEmail.size() <= 160))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidElectricityRate(data) {
+      return data.keys().hasAll(['id', 'category', 'tierName', 'minUnits', 'maxUnits', 'perUnitRate', 'fixedCharge', 'taxPercentage', 'currency', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'category', 'tierName', 'minUnits', 'maxUnits', 'perUnitRate', 'fixedCharge', 'taxPercentage', 'currency', 'description', 'isActive', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.category in ['Residential', 'Commercial']
+        && data.tierName is string && data.tierName.size() >= 2 && data.tierName.size() <= 100
+        && data.minUnits is number && data.minUnits >= 0 && data.minUnits <= 1000000
+        && data.maxUnits is number && data.maxUnits >= data.minUnits && data.maxUnits <= 10000000
+        && data.perUnitRate is number && data.perUnitRate > 0 && data.perUnitRate <= 10000
+        && data.fixedCharge is number && data.fixedCharge >= 0 && data.fixedCharge <= 1000000
+        && data.taxPercentage is number && data.taxPercentage >= 0 && data.taxPercentage <= 100
+        && data.currency == 'PKR'
+        && (!data.keys().hasAny(['description']) || (data.description is string && data.description.size() <= 300))
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBillRecord(data) {
+      return data.keys().hasAll(['id', 'billRef', 'userId', 'customerName', 'customerEmail', 'category', 'billingDate', 'billingMonth', 'units', 'perUnitRate', 'rateSource', 'rateName', 'baseCharges', 'fixedCharges', 'taxCharges', 'additionalCharges', 'totalAmount', 'currency', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'billRef', 'userId', 'customerName', 'customerEmail', 'category', 'billingDate', 'billingMonth', 'units', 'perUnitRate', 'rateSource', 'rateName', 'baseCharges', 'fixedCharges', 'taxCharges', 'additionalCharges', 'totalAmount', 'currency', 'notes', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.billRef is string && data.billRef.size() >= 6 && data.billRef.size() <= 40 && data.billRef.matches('^[A-Z0-9\\-]+$')
+        && isValidId(data.userId)
+        && data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 100
+        && data.customerEmail is string && data.customerEmail.size() >= 5 && data.customerEmail.size() <= 160
+        && data.category in ['Residential', 'Commercial']
+        && data.billingDate is string && data.billingDate.size() == 10 && data.billingDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.billingMonth is string && data.billingMonth.size() == 7 && data.billingMonth.matches('^[0-9]{4}-[0-9]{2}$')
+        && data.units is number && data.units > 0 && data.units <= 10000000
+        && data.perUnitRate is number && data.perUnitRate > 0 && data.perUnitRate <= 10000
+        && data.rateSource in ['Suggested Custom Rate', 'Catalog Rate']
+        && data.rateName is string && data.rateName.size() >= 2 && data.rateName.size() <= 100
+        && data.baseCharges is number && data.baseCharges >= 0
+        && data.fixedCharges is number && data.fixedCharges >= 0
+        && data.taxCharges is number && data.taxCharges >= 0
+        && data.additionalCharges is number && data.additionalCharges >= 0
+        && data.totalAmount is number && data.totalAmount >= 0
+        && data.currency == 'PKR'
+        && (!data.keys().hasAny(['notes']) || (data.notes is string && data.notes.size() <= 300))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'targetUserId', 'title', 'message', 'type', 'isRead', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'targetUserId', 'title', 'message', 'type', 'isRead', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.targetUserId is string && data.targetUserId.size() >= 1 && data.targetUserId.size() <= 128
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 140
+        && data.message is string && data.message.size() >= 2 && data.message.size() <= 1000
+        && data.type in ['info', 'warning', 'alert', 'success']
+        && data.isRead is bool
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReadReceipt(data, notifId) {
+      return data.keys().hasAll(['notifId', 'readAt'])
+        && data.keys().hasOnly(['notifId', 'readAt'])
+        && data.notifId == notifId
+        && data.readAt is timestamp;
+    }
+
+    function isValidSavingTip(data) {
+      return data.keys().hasAll(['id', 'title', 'category', 'impactLevel', 'estimatedSavingsPct', 'description', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'category', 'impactLevel', 'estimatedSavingsPct', 'description', 'isActive', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 140
+        && data.category in ['Residential', 'Commercial', 'All']
+        && data.impactLevel in ['High', 'Medium', 'Low']
+        && data.estimatedSavingsPct is number && data.estimatedSavingsPct >= 0 && data.estimatedSavingsPct <= 100
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 1000
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSystemSettings(data) {
+      return data.keys().hasAll(['id', 'projectName', 'currency', 'currencySymbol', 'defaultTaxPercentage', 'defaultFixedChargeResidential', 'defaultFixedChargeCommercial', 'supportEmail', 'customerHelpline', 'officeLocation', 'feederRegion', 'maintenanceMode', 'allowNewRegistrations', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'projectName', 'currency', 'currencySymbol', 'defaultTaxPercentage', 'defaultFixedChargeResidential', 'defaultFixedChargeCommercial', 'supportEmail', 'customerHelpline', 'officeLocation', 'feederRegion', 'maintenanceMode', 'allowNewRegistrations', 'updatedBy', 'updatedAt'])
+        && data.id == 'global'
+        && data.projectName is string && data.projectName.size() >= 2 && data.projectName.size() <= 120
+        && data.currency == 'PKR'
+        && data.currencySymbol == 'Rs.'
+        && data.defaultTaxPercentage is number && data.defaultTaxPercentage >= 0 && data.defaultTaxPercentage <= 100
+        && data.defaultFixedChargeResidential is number && data.defaultFixedChargeResidential >= 0 && data.defaultFixedChargeResidential <= 100000
+        && data.defaultFixedChargeCommercial is number && data.defaultFixedChargeCommercial >= 0 && data.defaultFixedChargeCommercial <= 100000
+        && data.supportEmail is string && data.supportEmail.size() >= 5 && data.supportEmail.size() <= 160
+        && data.customerHelpline is string && data.customerHelpline.size() >= 5 && data.customerHelpline.size() <= 40
+        && data.officeLocation is string && data.officeLocation.size() >= 5 && data.officeLocation.size() <= 240
+        && data.feederRegion is string && data.feederRegion.size() >= 2 && data.feederRegion.size() <= 120
+        && data.maintenanceMode is bool
+        && data.allowNewRegistrations is bool
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidContactInquiry(data) {
+      return data.keys().hasAll(['id', 'fullName', 'email', 'phone', 'feederTopic', 'subject', 'message', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'fullName', 'email', 'phone', 'feederTopic', 'subject', 'message', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.phone is string && data.phone.size() <= 30
+        && data.feederTopic is string && data.feederTopic.size() >= 2 && data.feederTopic.size() <= 100
+        && data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 160
+        && data.message is string && data.message.size() >= 10 && data.message.size() <= 1500
+        && data.status in ['new', 'reviewed', 'resolved']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['id', 'actorUid', 'actorEmail', 'actorRole', 'action', 'targetCollection', 'targetId', 'details', 'createdAt'])
+        && data.keys().hasOnly(['id', 'actorUid', 'actorEmail', 'actorRole', 'action', 'targetCollection', 'targetId', 'details', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.actorUid)
+        && data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 160
+        && data.actorRole in ['USER', 'ADMIN', 'SYSTEM']
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 120
+        && data.targetCollection is string && data.targetCollection.size() >= 2 && data.targetCollection.size() <= 80
+        && data.targetId is string && data.targetId.size() <= 128
+        && data.details is string && data.details.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    // 4. Collection Rules
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidUser(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && ((incoming().role == 'USER' && incoming().status == 'active') || isBootstrapAdmin());
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && (existing().email.lower() != 'rehanarshad2127@gmail.com' || isBootstrapAdmin())) || (
+            isOwner(userId)
+            && existing().status == 'active'
+            && incoming().role == existing().role
+            && incoming().status == existing().status
+            && incoming().email == existing().email
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'address', 'meterNumber', 'preferredCategory', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid && existing().email.lower() != 'rehanarshad2127@gmail.com';
+
+      match /read_notifications/{notifId} {
+        allow get: if isValidId(userId) && isValidId(notifId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId)
+          && isValidId(notifId)
+          && isOwner(userId)
+          && isValidReadReceipt(incoming(), notifId)
+          && incoming().readAt == request.time
+          && exists(/databases/$(database)/documents/notifications/$(notifId));
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(notifId) && (isOwner(userId) || isAdmin());
+      }
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(adminId)
+        && isValidAdminRecord(incoming())
+        && incoming().uid == adminId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isBootstrapAdmin() && adminId == request.auth.uid)
+          || isAdmin()
+        );
+      allow update: if isAdmin()
+        && isValidId(adminId)
+        && isValidAdminRecord(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(adminId) && adminId != request.auth.uid && existing().email.lower() != 'rehanarshad2127@gmail.com';
+    }
+
+    match /admin_requests/{requestId} {
+      allow get: if isValidId(requestId) && (isAdmin() || (isSignedIn() && existing().uid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(requestId)
+        && requestId == request.auth.uid
+        && isValidAdminRequest(incoming())
+        && incoming().id == requestId
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(requestId)
+        && isValidAdminRequest(incoming())
+        && incoming().id == existing().id
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            existing().uid == request.auth.uid
+            && existing().status in ['rejected', 'revoked']
+            && incoming().status == 'pending'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['department', 'reason', 'status', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(requestId) && (isAdmin() || (isSignedIn() && existing().uid == request.auth.uid && existing().status == 'pending'));
+    }
+
+    match /electricity_rates/{rateId} {
+      allow get: if isValidId(rateId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(rateId)
+        && isValidElectricityRate(incoming())
+        && incoming().id == rateId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(rateId)
+        && isValidElectricityRate(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(rateId);
+    }
+
+    match /bill_records/{billId} {
+      allow get: if isValidId(billId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn()
+        && isActiveUser()
+        && isValidId(billId)
+        && isValidBillRecord(incoming())
+        && incoming().id == billId
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(billId)
+        && isValidBillRecord(incoming())
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(billId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+    }
+
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && (
+        isAdmin() || (isSignedIn() && (existing().targetUserId == request.auth.uid || existing().targetUserId == 'ALL'))
+      );
+      allow list: if isAdmin() || (isSignedIn() && (resource.data.targetUserId == request.auth.uid || resource.data.targetUserId == 'ALL'));
+      allow create: if isAdmin()
+        && isValidId(notifId)
+        && isValidNotification(incoming())
+        && incoming().id == notifId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(notifId)
+        && isValidNotification(incoming())
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            existing().targetUserId == request.auth.uid
+            && incoming().isRead == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['isRead', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(notifId);
+    }
+
+    match /energy_saving_tips/{tipId} {
+      allow get: if isValidId(tipId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(tipId)
+        && isValidSavingTip(incoming())
+        && incoming().id == tipId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(tipId)
+        && isValidSavingTip(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(tipId);
+    }
+
+    match /system_settings/{settingId} {
+      allow get: if settingId == 'global';
+      allow list: if true;
+      allow create: if isAdmin()
+        && settingId == 'global'
+        && isValidSystemSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && settingId == 'global'
+        && isValidSystemSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /contact_inquiries/{inquiryId} {
+      allow get: if isAdmin() && isValidId(inquiryId);
+      allow list: if isAdmin();
+      allow create: if isValidId(inquiryId)
+        && isValidContactInquiry(incoming())
+        && incoming().id == inquiryId
+        && incoming().status == 'new'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(inquiryId)
+        && isValidContactInquiry(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(inquiryId);
+    }
+
+    match /activity_logs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(logId)
+        && isValidActivityLog(incoming())
+        && incoming().id == logId
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

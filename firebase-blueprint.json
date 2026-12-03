@@ -1,0 +1,257 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Registered consumer or administrator profile stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 160 },
+        "phone": { "type": "string", "minLength": 0, "maxLength": 30 },
+        "role": { "type": "string", "enum": ["USER", "ADMIN"] },
+        "status": { "type": "string", "enum": ["active", "deactivated"] },
+        "address": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "meterNumber": { "type": "string", "minLength": 0, "maxLength": 50 },
+        "preferredCategory": { "type": "string", "enum": ["Residential", "Commercial"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "email", "phone", "role", "status", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authoritative administrator registry used for role-based access control.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 160 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "accessLevel": { "type": "string", "enum": ["SUPER_ADMIN", "ADMIN"] },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "grantedByEmail": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "status": { "type": "string", "enum": ["active"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "fullName", "accessLevel", "grantedBy", "grantedByEmail", "status", "createdAt", "updatedAt"]
+    },
+    "AdminAccessRequest": {
+      "title": "AdminAccessRequest",
+      "description": "Authenticated user request for elevated administrator portal access.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 160 },
+        "department": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "reason": { "type": "string", "minLength": 10, "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending", "approved", "revoked", "rejected"] },
+        "reviewedBy": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "reviewedByEmail": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "fullName", "email", "department", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "ElectricityRate": {
+      "title": "ElectricityRate",
+      "description": "PKR tariff schedule separated by Residential and Commercial consumer categories.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "enum": ["Residential", "Commercial"] },
+        "tierName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "minUnits": { "type": "number" },
+        "maxUnits": { "type": "number" },
+        "perUnitRate": { "type": "number" },
+        "fixedCharge": { "type": "number" },
+        "taxPercentage": { "type": "number" },
+        "currency": { "type": "string", "enum": ["PKR"] },
+        "description": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "category", "tierName", "minUnits", "maxUnits", "perUnitRate", "fixedCharge", "taxPercentage", "currency", "isActive", "createdAt", "updatedAt"]
+    },
+    "BillRecord": {
+      "title": "BillRecord",
+      "description": "Calculated estimated electricity bill record and printable slip metadata in PKR.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "billRef": { "type": "string", "minLength": 6, "maxLength": 40, "pattern": "^[A-Z0-9\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "customerEmail": { "type": "string", "format": "email", "minLength": 5, "maxLength": 160 },
+        "category": { "type": "string", "enum": ["Residential", "Commercial"] },
+        "billingDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "billingMonth": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^[0-9]{4}-[0-9]{2}$" },
+        "units": { "type": "number" },
+        "perUnitRate": { "type": "number" },
+        "rateSource": { "type": "string", "enum": ["Suggested Custom Rate", "Catalog Rate"] },
+        "rateName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "baseCharges": { "type": "number" },
+        "fixedCharges": { "type": "number" },
+        "taxCharges": { "type": "number" },
+        "additionalCharges": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["PKR"] },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "billRef", "userId", "customerName", "customerEmail", "category", "billingDate", "billingMonth", "units", "perUnitRate", "rateSource", "rateName", "baseCharges", "fixedCharges", "taxCharges", "additionalCharges", "totalAmount", "currency", "createdAt", "updatedAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "User-targeted or broadcast tariff and account notification.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "message": { "type": "string", "minLength": 2, "maxLength": 1000 },
+        "type": { "type": "string", "enum": ["info", "warning", "alert", "success"] },
+        "isRead": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "targetUserId", "title", "message", "type", "isRead", "createdBy", "createdAt", "updatedAt"]
+    },
+    "NotificationReadReceipt": {
+      "title": "NotificationReadReceipt",
+      "description": "Per-user read receipt for broadcast notifications.",
+      "type": "object",
+      "properties": {
+        "notifId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "readAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["notifId", "readAt"]
+    },
+    "EnergySavingTip": {
+      "title": "EnergySavingTip",
+      "description": "Actionable electricity conservation guidance for Residential and Commercial meters.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "category": { "type": "string", "enum": ["Residential", "Commercial", "All"] },
+        "impactLevel": { "type": "string", "enum": ["High", "Medium", "Low"] },
+        "estimatedSavingsPct": { "type": "number" },
+        "description": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "category", "impactLevel", "estimatedSavingsPct", "description", "isActive", "createdAt", "updatedAt"]
+    },
+    "SystemSettings": {
+      "title": "SystemSettings",
+      "description": "Global platform configuration including PKR defaults and Pakistani feeder contact details.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "enum": ["global"] },
+        "projectName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "currency": { "type": "string", "enum": ["PKR"] },
+        "currencySymbol": { "type": "string", "enum": ["Rs."] },
+        "defaultTaxPercentage": { "type": "number" },
+        "defaultFixedChargeResidential": { "type": "number" },
+        "defaultFixedChargeCommercial": { "type": "number" },
+        "supportEmail": { "type": "string", "format": "email", "minLength": 5, "maxLength": 160 },
+        "customerHelpline": { "type": "string", "minLength": 5, "maxLength": 40 },
+        "officeLocation": { "type": "string", "minLength": 5, "maxLength": 240 },
+        "feederRegion": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "maintenanceMode": { "type": "boolean" },
+        "allowNewRegistrations": { "type": "boolean" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "projectName", "currency", "currencySymbol", "defaultTaxPercentage", "defaultFixedChargeResidential", "defaultFixedChargeCommercial", "supportEmail", "customerHelpline", "officeLocation", "feederRegion", "maintenanceMode", "allowNewRegistrations", "updatedBy", "updatedAt"]
+    },
+    "ContactInquiry": {
+      "title": "ContactInquiry",
+      "description": "Public or consumer feeder inquiry submitted from the Contact page.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 160 },
+        "phone": { "type": "string", "minLength": 0, "maxLength": 30 },
+        "feederTopic": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "subject": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 10, "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["new", "reviewed", "resolved"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fullName", "email", "phone", "feederTopic", "subject", "message", "status", "createdAt", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Append-only security and calculation audit log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "actorRole": { "type": "string", "enum": ["USER", "ADMIN", "SYSTEM"] },
+        "action": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "targetCollection": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "targetId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "details": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorUid", "actorEmail", "actorRole", "action", "targetCollection", "targetId", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile and role/status records."
+    },
+    "/users/{userId}/read_notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/NotificationReadReceipt" },
+      "description": "Per-user read receipts for broadcast notifications."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Authoritative admin registry documents keyed by UID."
+    },
+    "/admin_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/AdminAccessRequest" },
+      "description": "Requests for admin portal access reviewed by existing admins."
+    },
+    "/electricity_rates/{rateId}": {
+      "schema": { "$ref": "#/entities/ElectricityRate" },
+      "description": "Residential and Commercial PKR tariff rates."
+    },
+    "/bill_records/{billId}": {
+      "schema": { "$ref": "#/entities/BillRecord" },
+      "description": "User-owned electricity bill predictions and slip records."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "System and tariff notifications."
+    },
+    "/energy_saving_tips/{tipId}": {
+      "schema": { "$ref": "#/entities/EnergySavingTip" },
+      "description": "Energy conservation tips for consumers."
+    },
+    "/system_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SystemSettings" },
+      "description": "Global application configuration document (id: global)."
+    },
+    "/contact_inquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/ContactInquiry" },
+      "description": "Consumer feeder and tariff inquiries."
+    },
+    "/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Append-only audit trail."
+    }
+  }
+}
