@@ -186,8 +186,38 @@ export const BillSlipModal: React.FC<BillSlipModalProps> = ({ bill, settings, on
             </p>
           </div>
 
+          {typeof bill.monthlyBudget === 'number' && typeof bill.budgetRemaining === 'number' && (
+            <div className="mt-4 grid grid-cols-2 gap-3 p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+              <div>
+                <p className="text-slate-500">Monthly Budget Set</p>
+                <p className="font-mono font-bold text-slate-900 mt-0.5 tabular-nums">
+                  {formatPKR(bill.monthlyBudget)}
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="text-slate-500">
+                  {bill.budgetRemaining >= 0 ? 'Remaining Balance' : 'Over Budget Deficit'}
+                </p>
+                <p
+                  className={`font-mono font-bold mt-0.5 tabular-nums ${
+                    bill.budgetRemaining >= 0 ? 'text-emerald-700' : 'text-red-600'
+                  }`}
+                >
+                  {bill.budgetRemaining >= 0 ? '+' : '-'}
+                  {formatPKR(Math.abs(bill.budgetRemaining))}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {bill.applianceSummary && (
+            <p className="mt-3 text-xs text-slate-600">
+              <strong className="text-slate-800">Appliance Load:</strong> {bill.applianceSummary}
+            </p>
+          )}
+
           {bill.notes && (
-            <p className="mt-4 text-xs text-slate-600">
+            <p className="mt-2 text-xs text-slate-600">
               <strong className="text-slate-800">Notes:</strong> {bill.notes}
             </p>
           )}

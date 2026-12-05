@@ -31,6 +31,8 @@ export const UserDashboardPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [selectedBill, setSelectedBill] = useState<BillRecord | null>(null);
   const [verifySent, setVerifySent] = useState(false);
+  const [sendingVerify, setSendingVerify] = useState(false);
+  const [verifyError, setVerifyError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!firebaseUser) return;
@@ -102,21 +104,34 @@ export const UserDashboardPage: React.FC = () => {
               <div>
                 <p className="font-semibold">Verify your email address ({firebaseUser.email})</p>
                 <p className="text-xs text-amber-800">
-                  {verifySent
-                    ? 'Verification email sent! Please check your inbox and reload after verifying.'
-                    : 'Please verify your email to keep full account recovery and security active.'}
+                  {verifyError
+                    ? verifyError
+                    : verifySent
+                      ? 'Verification email sent! Please check your inbox and reload after verifying.'
+                      : 'Please verify your email to keep full account recovery and security active.'}
                 </p>
               </div>
             </div>
             <button
               type="button"
+              disabled={sendingVerify || verifySent}
               onClick={async () => {
-                await resendVerificationEmail();
-                setVerifySent(true);
+                setVerifyError(null);
+                setSendingVerify(true);
+                try {
+                  await resendVerificationEmail();
+                  setVerifySent(true);
+                } catch (err) {
+                  setVerifyError(
+                    err instanceof Error ? err.message : 'Unable to send verification email right now.'
+                  );
+                } finally {
+                  setSendingVerify(false);
+                }
               }}
-              className="px-3.5 py-2 bg-amber-900 text-white text-xs font-semibold rounded-lg hover:bg-amber-800 whitespace-nowrap shrink-0"
+              className="px-3.5 py-2 bg-amber-900 text-white text-xs font-semibold rounded-lg hover:bg-amber-800 whitespace-nowrap shrink-0 disabled:opacity-60"
             >
-              {verifySent ? 'Email Sent' : 'Resend Verification'}
+              {sendingVerify ? 'Sending...' : verifySent ? 'Email Sent' : 'Resend Verification'}
             </button>
           </div>
         )}

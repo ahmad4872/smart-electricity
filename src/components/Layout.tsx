@@ -21,6 +21,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { AdminPermission } from '../types';
 
 export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { firebaseUser, isAdmin, settings } = useAuth();
@@ -194,7 +195,8 @@ interface DashboardLayoutProps {
 }
 
 export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ mode, title, children }) => {
-  const { profile, isAdmin, signOutUser, settings } = useAuth();
+  const { profile, isAdmin, adminRoleLabel, hasAdminPermission, signOutUser, settings } =
+    useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
@@ -213,16 +215,55 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ mode, title, c
     { to: '/user/settings', label: 'Account Settings', icon: Settings },
   ];
 
-  const adminNav = [
+  const adminNavAll: Array<{
+    to: string;
+    label: string;
+    icon: typeof LayoutDashboard;
+    requiredAny?: AdminPermission[];
+  }> = [
     { to: '/admin/dashboard', label: 'Admin Dashboard', icon: LayoutDashboard },
-    { to: '/admin/manage-users', label: 'Manage Users & Admins', icon: Users },
-    { to: '/admin/electricity-rates', label: 'Electricity Rates', icon: Zap },
-    { to: '/admin/bill-management', label: 'Bill Management', icon: Receipt },
-    { to: '/admin/notifications', label: 'Notifications', icon: Bell },
-    { to: '/admin/reports', label: 'Reports & Inquiries', icon: BarChart3 },
-    { to: '/admin/saving-tips', label: 'Saving Tips', icon: Lightbulb },
+    {
+      to: '/admin/manage-users',
+      label: 'Manage Users & Admins',
+      icon: Users,
+      requiredAny: ['manage_users', 'manage_admins'],
+    },
+    {
+      to: '/admin/electricity-rates',
+      label: 'Electricity Rates',
+      icon: Zap,
+      requiredAny: ['manage_rates'],
+    },
+    {
+      to: '/admin/bill-management',
+      label: 'Bill Management',
+      icon: Receipt,
+      requiredAny: ['view_bills'],
+    },
+    {
+      to: '/admin/notifications',
+      label: 'Notifications',
+      icon: Bell,
+      requiredAny: ['manage_notifications'],
+    },
+    {
+      to: '/admin/reports',
+      label: 'Reports & Inquiries',
+      icon: BarChart3,
+      requiredAny: ['manage_reports'],
+    },
+    {
+      to: '/admin/saving-tips',
+      label: 'Saving Tips',
+      icon: Lightbulb,
+      requiredAny: ['manage_tips'],
+    },
     { to: '/admin/settings', label: 'Admin Profile & Settings', icon: Sliders },
   ];
+
+  const adminNav = adminNavAll.filter(
+    (item) => !item.requiredAny || item.requiredAny.some((p) => hasAdminPermission(p))
+  );
 
   const navItems = mode === 'admin' ? adminNav : userNav;
 
@@ -250,8 +291,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ mode, title, c
       <div className="px-5 py-3 border-b border-slate-800 text-xs text-slate-400">
         <p className="font-semibold text-white truncate">{profile?.fullName || 'Member'}</p>
         <p className="truncate">{profile?.email}</p>
-        <p className="mt-1 text-emerald-400 font-medium">
-          {mode === 'admin' ? 'Administrator Console' : 'Consumer Portal'} · PKR
+        <p className="mt-1 text-emerald-400 font-medium truncate">
+          {mode === 'admin' ? adminRoleLabel : 'Consumer Portal'} · PKR
         </p>
       </div>
 
@@ -347,7 +388,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ mode, title, c
                 <Calculator className="w-4 h-4" />
                 <span>Calculate Bill</span>
               </Link>
-            ) : (
+            ) : hasAdminPermission('manage_users') || hasAdminPermission('manage_admins') ? (
               <Link
                 to="/admin/manage-users"
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 text-white text-xs sm:text-sm font-medium rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
@@ -355,7 +396,15 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ mode, title, c
                 <Shield className="w-4 h-4" />
                 <span>Manage Access</span>
               </Link>
-            )}
+            ) : hasAdminPermission('manage_rates') ? (
+              <Link
+                to="/admin/electricity-rates"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 text-white text-xs sm:text-sm font-medium rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Zap className="w-4 h-4" />
+                <span>Manage Rates</span>
+              </Link>
+            ) : null}
           </div>
         </header>
 

@@ -17,7 +17,9 @@ import { db, handleFirestoreError, OperationType, PRIMARY_ADMIN_EMAIL } from '..
 import {
   ActivityLog,
   AdminAccessRequest,
+  AdminPermission,
   AdminRecord,
+  ALL_ADMIN_PERMISSIONS,
   BillRecord,
   ContactInquiry,
   ElectricityRate,
@@ -195,14 +197,17 @@ export async function submitAdminAccessRequest(params: {
   fullName: string;
   email: string;
   department: string;
+  requestedScope?: string;
   reason: string;
   isResubmit?: boolean;
 }): Promise<void> {
   const path = `admin_requests/${params.uid}`;
+  const cleanScope = (params.requestedScope || '').trim().slice(0, 120);
   try {
     if (params.isResubmit) {
       await updateDoc(doc(db, 'admin_requests', params.uid), {
         department: params.department.trim().slice(0, 100),
+        ...(cleanScope ? { requestedScope: cleanScope } : {}),
         reason: params.reason.trim().slice(0, 500),
         status: 'pending',
         updatedAt: serverTimestamp(),
@@ -214,6 +219,7 @@ export async function submitAdminAccessRequest(params: {
         fullName: params.fullName.trim().slice(0, 100),
         email: params.email.trim().toLowerCase().slice(0, 160),
         department: params.department.trim().slice(0, 100),
+        ...(cleanScope ? { requestedScope: cleanScope } : {}),
         reason: params.reason.trim().slice(0, 500),
         status: 'pending',
         createdAt: serverTimestamp(),
@@ -227,7 +233,7 @@ export async function submitAdminAccessRequest(params: {
       action: 'SUBMIT_ADMIN_REQUEST',
       targetCollection: 'admin_requests',
       targetId: params.uid,
-      details: `Requested admin access for department: ${params.department}`,
+      details: `Requested admin access (${cleanScope || params.department})`,
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
@@ -261,7 +267,15 @@ export async function approveAdminRequest(params: {
   targetName: string;
   adminUid: string;
   adminEmail: string;
+  permissions?: AdminPermission[];
+  roleLabel?: string;
 }): Promise<void> {
+  const resolvedPermissions: AdminPermission[] =
+    params.permissions && params.permissions.length > 0
+      ? params.permissions
+      : [...ALL_ADMIN_PERMISSIONS];
+  const resolvedLabel = (params.roleLabel || 'Authorized Admin').trim().slice(0, 80);
+
   try {
     const batch = writeBatch(db);
     batch.set(doc(db, 'admins', params.targetUid), {
@@ -269,6 +283,8 @@ export async function approveAdminRequest(params: {
       email: params.targetEmail.toLowerCase().slice(0, 160),
       fullName: params.targetName.slice(0, 100),
       accessLevel: 'ADMIN',
+      permissions: resolvedPermissions,
+      roleLabel: resolvedLabel,
       grantedBy: params.adminUid,
       grantedByEmail: params.adminEmail.toLowerCase().slice(0, 160),
       status: 'active',
@@ -284,6 +300,7 @@ export async function approveAdminRequest(params: {
     if (reqSnap.exists()) {
       batch.update(reqRef, {
         status: 'approved',
+        grantedPermissions: resolvedPermissions,
         reviewedBy: params.adminUid,
         reviewedByEmail: params.adminEmail.toLowerCase().slice(0, 160),
         updatedAt: serverTimestamp(),
@@ -297,10 +314,42 @@ export async function approveAdminRequest(params: {
       action: 'APPROVE_ADMIN_ACCESS',
       targetCollection: 'admins',
       targetId: params.targetUid,
-      details: `Granted ADMIN access to ${params.targetEmail}`,
+      details: `Granted ${resolvedLabel} (${resolvedPermissions.join(', ')}) to ${params.targetEmail}`,
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `admins/${params.targetUid}`);
+  }
+}
+
+export async function updateAdminPermissions(params: {
+  targetUid: string;
+  targetEmail: string;
+  permissions: AdminPermission[];
+  roleLabel: string;
+  adminUid: string;
+  adminEmail: string;
+}): Promise<void> {
+  const path = `admins/${params.targetUid}`;
+  const cleanPerms: AdminPermission[] =
+    params.permissions.length > 0 ? params.permissions : ['manage_rates'];
+  const cleanLabel = params.roleLabel.trim().slice(0, 80) || 'Custom Admin';
+  try {
+    await updateDoc(doc(db, 'admins', params.targetUid), {
+      permissions: cleanPerms,
+      roleLabel: cleanLabel,
+      updatedAt: serverTimestamp(),
+    });
+    await logActivity({
+      actorUid: params.adminUid,
+      actorEmail: params.adminEmail,
+      actorRole: 'ADMIN',
+      action: 'UPDATE_ADMIN_PERMISSIONS',
+      targetCollection: 'admins',
+      targetId: params.targetUid,
+      details: `Updated permissions for ${params.targetEmail}: ${cleanLabel} (${cleanPerms.join(', ')})`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
   }
 }
 
@@ -478,6 +527,14 @@ export async function createBillRecord(
 ): Promise<BillRecord> {
   const id = makeId('bill');
   const path = `bill_records/${id}`;
+  const cleanSummary = (bill.applianceSummary || '').trim().slice(0, 500);
+  const hasBudget =
+    typeof bill.monthlyBudget === 'number' &&
+    Number.isFinite(bill.monthlyBudget) &&
+    bill.monthlyBudget >= 0;
+  const hasRemaining =
+    typeof bill.budgetRemaining === 'number' && Number.isFinite(bill.budgetRemaining);
+
   try {
     const payload = {
       id,
@@ -497,8 +554,11 @@ export async function createBillRecord(
       taxCharges: Number(bill.taxCharges),
       additionalCharges: Number(bill.additionalCharges),
       totalAmount: Number(bill.totalAmount),
+      ...(hasBudget ? { monthlyBudget: Number(bill.monthlyBudget) } : {}),
+      ...(hasRemaining ? { budgetRemaining: Number(bill.budgetRemaining) } : {}),
+      ...(cleanSummary ? { applianceSummary: cleanSummary } : {}),
       currency: 'PKR' as const,
-      notes: (bill.notes || '').trim().slice(0, 300),
+      notes: (bill.notes || '').trim().slice(0, 500),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };

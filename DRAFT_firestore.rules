@@ -35,6 +35,15 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.status == 'active'
       );
     }
+    function hasAdminPerm(perm) {
+      return isBootstrapAdmin() || (
+        isAdmin() && (
+          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.accessLevel == 'SUPER_ADMIN'
+          || !get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.keys().hasAny(['permissions'])
+          || perm in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.permissions
+        )
+      );
+    }
     function isActiveUser() {
       return isSignedIn() && (
         !exists(/databases/$(database)/documents/users/$(request.auth.uid))
@@ -61,11 +70,19 @@ service cloud.firestore {
 
     function isValidAdminRecord(data) {
       return data.keys().hasAll(['uid', 'email', 'fullName', 'accessLevel', 'grantedBy', 'grantedByEmail', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'email', 'fullName', 'accessLevel', 'grantedBy', 'grantedByEmail', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'fullName', 'accessLevel', 'permissions', 'roleLabel', 'grantedBy', 'grantedByEmail', 'status', 'createdAt', 'updatedAt'])
         && isValidId(data.uid)
         && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
         && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100
         && data.accessLevel in ['SUPER_ADMIN', 'ADMIN']
+        && (!data.keys().hasAny(['permissions']) || (
+          data.permissions is list
+          && data.permissions.size() >= 1
+          && data.permissions.size() <= 8
+          && data.permissions[0] is string
+          && data.permissions.hasOnly(['manage_rates', 'view_bills', 'manage_users', 'manage_admins', 'manage_notifications', 'manage_reports', 'manage_tips', 'manage_settings'])
+        ))
+        && (!data.keys().hasAny(['roleLabel']) || (data.roleLabel is string && data.roleLabel.size() >= 2 && data.roleLabel.size() <= 80))
         && data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128
         && data.grantedByEmail is string && data.grantedByEmail.size() >= 5 && data.grantedByEmail.size() <= 160
         && data.status == 'active'
@@ -75,14 +92,22 @@ service cloud.firestore {
 
     function isValidAdminRequest(data) {
       return data.keys().hasAll(['id', 'uid', 'fullName', 'email', 'department', 'reason', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'uid', 'fullName', 'email', 'department', 'reason', 'status', 'reviewedBy', 'reviewedByEmail', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'uid', 'fullName', 'email', 'department', 'requestedScope', 'reason', 'status', 'grantedPermissions', 'reviewedBy', 'reviewedByEmail', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && isValidId(data.uid)
         && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100
         && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
         && data.department is string && data.department.size() >= 2 && data.department.size() <= 100
+        && (!data.keys().hasAny(['requestedScope']) || (data.requestedScope is string && data.requestedScope.size() <= 120))
         && data.reason is string && data.reason.size() >= 10 && data.reason.size() <= 500
         && data.status in ['pending', 'approved', 'revoked', 'rejected']
+        && (!data.keys().hasAny(['grantedPermissions']) || (
+          data.grantedPermissions is list
+          && data.grantedPermissions.size() >= 1
+          && data.grantedPermissions.size() <= 8
+          && data.grantedPermissions[0] is string
+          && data.grantedPermissions.hasOnly(['manage_rates', 'view_bills', 'manage_users', 'manage_admins', 'manage_notifications', 'manage_reports', 'manage_tips', 'manage_settings'])
+        ))
         && (!data.keys().hasAny(['reviewedBy']) || (data.reviewedBy is string && data.reviewedBy.size() <= 128))
         && (!data.keys().hasAny(['reviewedByEmail']) || (data.reviewedByEmail is string && data.reviewedByEmail.size() <= 160))
         && data.createdAt is timestamp
@@ -109,7 +134,7 @@ service cloud.firestore {
 
     function isValidBillRecord(data) {
       return data.keys().hasAll(['id', 'billRef', 'userId', 'customerName', 'customerEmail', 'category', 'billingDate', 'billingMonth', 'units', 'perUnitRate', 'rateSource', 'rateName', 'baseCharges', 'fixedCharges', 'taxCharges', 'additionalCharges', 'totalAmount', 'currency', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'billRef', 'userId', 'customerName', 'customerEmail', 'category', 'billingDate', 'billingMonth', 'units', 'perUnitRate', 'rateSource', 'rateName', 'baseCharges', 'fixedCharges', 'taxCharges', 'additionalCharges', 'totalAmount', 'currency', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'billRef', 'userId', 'customerName', 'customerEmail', 'category', 'billingDate', 'billingMonth', 'units', 'perUnitRate', 'rateSource', 'rateName', 'baseCharges', 'fixedCharges', 'taxCharges', 'additionalCharges', 'totalAmount', 'monthlyBudget', 'budgetRemaining', 'applianceSummary', 'currency', 'notes', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && data.billRef is string && data.billRef.size() >= 6 && data.billRef.size() <= 40 && data.billRef.matches('^[A-Z0-9\\-]+$')
         && isValidId(data.userId)
@@ -127,8 +152,11 @@ service cloud.firestore {
         && data.taxCharges is number && data.taxCharges >= 0
         && data.additionalCharges is number && data.additionalCharges >= 0
         && data.totalAmount is number && data.totalAmount >= 0
+        && (!data.keys().hasAny(['monthlyBudget']) || (data.monthlyBudget is number && data.monthlyBudget >= 0))
+        && (!data.keys().hasAny(['budgetRemaining']) || data.budgetRemaining is number)
+        && (!data.keys().hasAny(['applianceSummary']) || (data.applianceSummary is string && data.applianceSummary.size() <= 500))
         && data.currency == 'PKR'
-        && (!data.keys().hasAny(['notes']) || (data.notes is string && data.notes.size() <= 300))
+        && (!data.keys().hasAny(['notes']) || (data.notes is string && data.notes.size() <= 500))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -241,7 +269,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          (isAdmin() && (existing().email.lower() != 'rehanarshad2127@gmail.com' || isBootstrapAdmin())) || (
+          ((hasAdminPerm('manage_users') || hasAdminPerm('manage_admins')) && (existing().email.lower() != 'rehanarshad2127@gmail.com' || isBootstrapAdmin())) || (
             isOwner(userId)
             && existing().status == 'active'
             && incoming().role == existing().role
@@ -250,7 +278,7 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'address', 'meterNumber', 'preferredCategory', 'updatedAt'])
           )
         );
-      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid && existing().email.lower() != 'rehanarshad2127@gmail.com';
+      allow delete: if hasAdminPerm('manage_users') && isValidId(userId) && userId != request.auth.uid && existing().email.lower() != 'rehanarshad2127@gmail.com';
 
       match /read_notifications/{notifId} {
         allow get: if isValidId(userId) && isValidId(notifId) && isOwner(userId);
@@ -277,15 +305,16 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (isBootstrapAdmin() && adminId == request.auth.uid)
-          || isAdmin()
+          || hasAdminPerm('manage_admins')
         );
-      allow update: if isAdmin()
+      allow update: if hasAdminPerm('manage_admins')
         && isValidId(adminId)
         && isValidAdminRecord(incoming())
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time;
-      allow delete: if isAdmin() && isValidId(adminId) && adminId != request.auth.uid && existing().email.lower() != 'rehanarshad2127@gmail.com';
+        && incoming().updatedAt == request.time
+        && (existing().email.lower() != 'rehanarshad2127@gmail.com' || isBootstrapAdmin());
+      allow delete: if hasAdminPerm('manage_admins') && isValidId(adminId) && adminId != request.auth.uid && existing().email.lower() != 'rehanarshad2127@gmail.com';
     }
 
     match /admin_requests/{requestId} {
@@ -308,36 +337,36 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isAdmin() || (
+          hasAdminPerm('manage_admins') || (
             existing().uid == request.auth.uid
             && existing().status in ['rejected', 'revoked']
             && incoming().status == 'pending'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['department', 'reason', 'status', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['department', 'requestedScope', 'reason', 'status', 'updatedAt'])
           )
         );
-      allow delete: if isValidId(requestId) && (isAdmin() || (isSignedIn() && existing().uid == request.auth.uid && existing().status == 'pending'));
+      allow delete: if isValidId(requestId) && (hasAdminPerm('manage_admins') || (isSignedIn() && existing().uid == request.auth.uid && existing().status == 'pending'));
     }
 
     match /electricity_rates/{rateId} {
       allow get: if isValidId(rateId);
       allow list: if true;
-      allow create: if isAdmin()
+      allow create: if hasAdminPerm('manage_rates')
         && isValidId(rateId)
         && isValidElectricityRate(incoming())
         && incoming().id == rateId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
+      allow update: if hasAdminPerm('manage_rates')
         && isValidId(rateId)
         && isValidElectricityRate(incoming())
         && incoming().id == existing().id
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isAdmin() && isValidId(rateId);
+      allow delete: if hasAdminPerm('manage_rates') && isValidId(rateId);
     }
 
     match /bill_records/{billId} {
-      allow get: if isValidId(billId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow get: if isValidId(billId) && (hasAdminPerm('view_bills') || (isSignedIn() && existing().userId == request.auth.uid));
       allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isSignedIn()
         && isActiveUser()
@@ -347,14 +376,14 @@ service cloud.firestore {
         && incoming().userId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
+      allow update: if hasAdminPerm('view_bills')
         && isValidId(billId)
         && isValidBillRecord(incoming())
         && incoming().id == existing().id
         && incoming().userId == existing().userId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(billId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow delete: if isValidId(billId) && (hasAdminPerm('view_bills') || (isSignedIn() && existing().userId == request.auth.uid));
     }
 
     match /notifications/{notifId} {
@@ -362,7 +391,7 @@ service cloud.firestore {
         isAdmin() || (isSignedIn() && (existing().targetUserId == request.auth.uid || existing().targetUserId == 'ALL'))
       );
       allow list: if isAdmin() || (isSignedIn() && (resource.data.targetUserId == request.auth.uid || resource.data.targetUserId == 'ALL'));
-      allow create: if isAdmin()
+      allow create: if hasAdminPerm('manage_notifications')
         && isValidId(notifId)
         && isValidNotification(incoming())
         && incoming().id == notifId
@@ -377,41 +406,41 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isAdmin() || (
+          hasAdminPerm('manage_notifications') || (
             existing().targetUserId == request.auth.uid
             && incoming().isRead == true
             && incoming().diff(existing()).affectedKeys().hasOnly(['isRead', 'updatedAt'])
           )
         );
-      allow delete: if isAdmin() && isValidId(notifId);
+      allow delete: if hasAdminPerm('manage_notifications') && isValidId(notifId);
     }
 
     match /energy_saving_tips/{tipId} {
       allow get: if isValidId(tipId);
       allow list: if true;
-      allow create: if isAdmin()
+      allow create: if hasAdminPerm('manage_tips')
         && isValidId(tipId)
         && isValidSavingTip(incoming())
         && incoming().id == tipId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
+      allow update: if hasAdminPerm('manage_tips')
         && isValidId(tipId)
         && isValidSavingTip(incoming())
         && incoming().id == existing().id
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isAdmin() && isValidId(tipId);
+      allow delete: if hasAdminPerm('manage_tips') && isValidId(tipId);
     }
 
     match /system_settings/{settingId} {
       allow get: if settingId == 'global';
       allow list: if true;
-      allow create: if isAdmin()
+      allow create: if hasAdminPerm('manage_settings')
         && settingId == 'global'
         && isValidSystemSettings(incoming())
         && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
+      allow update: if hasAdminPerm('manage_settings')
         && settingId == 'global'
         && isValidSystemSettings(incoming())
         && incoming().updatedAt == request.time;
@@ -419,7 +448,7 @@ service cloud.firestore {
     }
 
     match /contact_inquiries/{inquiryId} {
-      allow get: if isAdmin() && isValidId(inquiryId);
+      allow get: if hasAdminPerm('manage_reports') && isValidId(inquiryId);
       allow list: if isAdmin();
       allow create: if isValidId(inquiryId)
         && isValidContactInquiry(incoming())
@@ -427,13 +456,13 @@ service cloud.firestore {
         && incoming().status == 'new'
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
+      allow update: if hasAdminPerm('manage_reports')
         && isValidId(inquiryId)
         && isValidContactInquiry(incoming())
         && incoming().id == existing().id
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isAdmin() && isValidId(inquiryId);
+      allow delete: if hasAdminPerm('manage_reports') && isValidId(inquiryId);
     }
 
     match /activity_logs/{logId} {

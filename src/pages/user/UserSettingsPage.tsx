@@ -12,6 +12,8 @@ export const UserSettingsPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [verifySent, setVerifySent] = useState(false);
+  const [sendingVerify, setSendingVerify] = useState(false);
+  const [verifyError, setVerifyError] = useState<string | null>(null);
 
   const isPasswordProvider = firebaseUser?.providerData.some(
     (p) => p.providerId === 'password'
@@ -64,16 +66,45 @@ export const UserSettingsPage: React.FC = () => {
           </div>
 
           {firebaseUser && !firebaseUser.emailVerified && (
-            <button
-              type="button"
-              onClick={async () => {
-                await resendVerificationEmail();
-                setVerifySent(true);
-              }}
-              className="px-4 py-2 bg-slate-900 text-white text-xs font-semibold rounded-lg"
-            >
-              {verifySent ? 'Verification Email Sent' : 'Resend Verification Email'}
-            </button>
+            <div className="space-y-2">
+              {verifyError && (
+                <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2.5">
+                  {verifyError}
+                </p>
+              )}
+              {verifySent && (
+                <p className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg p-2.5">
+                  Verification email sent! Please check your inbox and reload after verifying.
+                </p>
+              )}
+              <button
+                type="button"
+                disabled={sendingVerify || verifySent}
+                onClick={async () => {
+                  setVerifyError(null);
+                  setSendingVerify(true);
+                  try {
+                    await resendVerificationEmail();
+                    setVerifySent(true);
+                  } catch (err) {
+                    setVerifyError(
+                      err instanceof Error
+                        ? err.message
+                        : 'Unable to send verification email right now.'
+                    );
+                  } finally {
+                    setSendingVerify(false);
+                  }
+                }}
+                className="px-4 py-2 bg-slate-900 text-white text-xs font-semibold rounded-lg disabled:opacity-60"
+              >
+                {sendingVerify
+                  ? 'Sending...'
+                  : verifySent
+                    ? 'Verification Email Sent'
+                    : 'Resend Verification Email'}
+              </button>
+            </div>
           )}
         </div>
 

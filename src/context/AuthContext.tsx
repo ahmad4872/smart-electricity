@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   browserLocalPersistence,
   browserSessionPersistence,
@@ -24,7 +24,13 @@ import {
   PRIMARY_ADMIN_EMAIL,
 } from '../lib/firebase';
 import { mapAuthError } from '../lib/validation';
-import { AdminRecord, SystemSettings, UserProfile } from '../types';
+import {
+  AdminPermission,
+  AdminRecord,
+  ALL_ADMIN_PERMISSIONS,
+  SystemSettings,
+  UserProfile,
+} from '../types';
 import {
   DEFAULT_SYSTEM_SETTINGS,
   getSystemSettings,
@@ -37,6 +43,9 @@ interface AuthContextValue {
   adminRecord: AdminRecord | null;
   isAdmin: boolean;
   isBootstrapAdmin: boolean;
+  adminPermissions: AdminPermission[];
+  adminRoleLabel: string;
+  hasAdminPermission: (perm: AdminPermission) => boolean;
   isDeactivated: boolean;
   loading: boolean;
   settings: SystemSettings;
@@ -84,6 +93,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loading, setLoading] = useState(true);
   const [settings, setSettings] = useState<SystemSettings>(DEFAULT_SYSTEM_SETTINGS);
 
+  const pendingSignupRef = useRef<{ email: string; fullName: string; phone: string } | null>(null);
+  const inFlightSyncRef = useRef<
+    Map<string, Promise<{ resolvedProfile: UserProfile; resolvedAdmin: AdminRecord | null }>>
+  >(new Map());
+
   const refreshSettings = useCallback(async () => {
     try {
       const s = await getSystemSettings();
@@ -98,93 +112,174 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       user: User,
       fallbackProfile?: { fullName?: string; phone?: string }
     ): Promise<{ resolvedProfile: UserProfile; resolvedAdmin: AdminRecord | null }> => {
-      const userRef = doc(db, 'users', user.uid);
-      const adminRef = doc(db, 'admins', user.uid);
-      const isBootstrap = isPrimaryAdminUser(user);
-
-      // Read admin doc and user doc safely (bootstrap admin never races!)
-      let existingAdmin: AdminRecord | null = null;
-      try {
-        const adminSnap = await getDoc(adminRef);
-        if (adminSnap.exists()) {
-          existingAdmin = adminSnap.data() as AdminRecord;
-        }
-      } catch {
-        // Non-admin users may or may not have an admins/{uid} doc; get on own uid is allowed
+      const existingPromise = inFlightSyncRef.current.get(user.uid);
+      if (existingPromise) {
+        return existingPromise;
       }
 
-      if (isBootstrap && !existingAdmin) {
-        const bootstrapAdminPayload = {
-          uid: user.uid,
-          email: (user.email || PRIMARY_ADMIN_EMAIL).toLowerCase(),
-          fullName: user.displayName || fallbackProfile?.fullName || 'Primary Administrator',
-          accessLevel: 'SUPER_ADMIN' as const,
-          grantedBy: user.uid,
-          grantedByEmail: (user.email || PRIMARY_ADMIN_EMAIL).toLowerCase(),
-          status: 'active' as const,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
+      const run = (async (): Promise<{
+        resolvedProfile: UserProfile;
+        resolvedAdmin: AdminRecord | null;
+      }> => {
+        const userRef = doc(db, 'users', user.uid);
+        const adminRef = doc(db, 'admins', user.uid);
+        const isBootstrap = isPrimaryAdminUser(user);
+        const normalizedEmail = (user.email || '').trim().toLowerCase().slice(0, 160);
+
+        const pending =
+          pendingSignupRef.current &&
+          pendingSignupRef.current.email === normalizedEmail
+            ? pendingSignupRef.current
+            : null;
+        const effectiveFallback = {
+          fullName: fallbackProfile?.fullName || pending?.fullName,
+          phone: fallbackProfile?.phone || pending?.phone,
         };
-        try {
-          await setDoc(adminRef, bootstrapAdminPayload);
-          existingAdmin = {
-            ...bootstrapAdminPayload,
-            createdAt: new Date(),
-            updatedAt: new Date(),
-          };
-        } catch (err) {
-          handleFirestoreError(err, OperationType.WRITE, `admins/${user.uid}`);
-        }
-      }
 
-      let resolvedProfile: UserProfile | null = null;
-      try {
-        const userSnap = await getDoc(userRef);
-        if (userSnap.exists()) {
-          resolvedProfile = userSnap.data() as UserProfile;
-          // Ensure bootstrap admin profile also reflects ADMIN role
-          if (isBootstrap && resolvedProfile.role !== 'ADMIN') {
-            await updateDoc(userRef, {
-              role: 'ADMIN',
-              status: 'active',
-              updatedAt: serverTimestamp(),
-            });
-            resolvedProfile = { ...resolvedProfile, role: 'ADMIN', status: 'active' };
+        let existingAdmin: AdminRecord | null = null;
+        try {
+          const adminSnap = await getDoc(adminRef);
+          if (adminSnap.exists()) {
+            existingAdmin = adminSnap.data() as AdminRecord;
           }
-        } else {
-          const newProfilePayload = {
+        } catch {
+          // Non-admin users may or may not have an admins/{uid} doc; get on own uid is allowed
+        }
+
+        if (isBootstrap && !existingAdmin) {
+          let adminName = (
+            user.displayName ||
+            effectiveFallback.fullName ||
+            'Primary Administrator'
+          )
+            .trim()
+            .slice(0, 100);
+          if (adminName.length < 2) adminName = 'Primary Administrator';
+
+          const bootstrapAdminPayload = {
             uid: user.uid,
-            fullName:
-              fallbackProfile?.fullName?.trim() ||
-              user.displayName?.trim() ||
-              (user.email ? user.email.split('@')[0] : 'Consumer'),
-            email: (user.email || '').toLowerCase(),
-            phone: fallbackProfile?.phone?.trim() || user.phoneNumber || '',
-            role: (isBootstrap || existingAdmin?.status === 'active' ? 'ADMIN' : 'USER') as
-              | 'USER'
-              | 'ADMIN',
+            email: (normalizedEmail || PRIMARY_ADMIN_EMAIL).toLowerCase(),
+            fullName: adminName,
+            accessLevel: 'SUPER_ADMIN' as const,
+            permissions: [...ALL_ADMIN_PERMISSIONS],
+            roleLabel: 'Super Administrator',
+            grantedBy: user.uid,
+            grantedByEmail: (normalizedEmail || PRIMARY_ADMIN_EMAIL).toLowerCase(),
             status: 'active' as const,
-            address: '',
-            meterNumber: '',
-            preferredCategory: 'Residential' as const,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           };
-          await setDoc(userRef, newProfilePayload);
-          resolvedProfile = {
-            ...newProfilePayload,
-            createdAt: new Date(),
-            updatedAt: new Date(),
-          };
+          try {
+            await setDoc(adminRef, bootstrapAdminPayload);
+            existingAdmin = {
+              ...bootstrapAdminPayload,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+            };
+          } catch (err) {
+            const recheck = await getDoc(adminRef).catch(() => null);
+            if (recheck && recheck.exists()) {
+              existingAdmin = recheck.data() as AdminRecord;
+            } else {
+              handleFirestoreError(err, OperationType.WRITE, `admins/${user.uid}`);
+            }
+          }
         }
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
-      }
 
-      return {
-        resolvedProfile: resolvedProfile!,
-        resolvedAdmin: existingAdmin,
-      };
+        let resolvedProfile: UserProfile | null = null;
+        try {
+          const userSnap = await getDoc(userRef);
+          if (userSnap.exists()) {
+            resolvedProfile = userSnap.data() as UserProfile;
+            // Ensure bootstrap admin profile also reflects ADMIN role
+            if (isBootstrap && resolvedProfile.role !== 'ADMIN') {
+              await updateDoc(userRef, {
+                role: 'ADMIN',
+                status: 'active',
+                updatedAt: serverTimestamp(),
+              });
+              resolvedProfile = { ...resolvedProfile, role: 'ADMIN', status: 'active' };
+            } else if (
+              resolvedProfile.status === 'active' &&
+              effectiveFallback.fullName &&
+              effectiveFallback.phone &&
+              !resolvedProfile.phone
+            ) {
+              const safeName = effectiveFallback.fullName.trim().slice(0, 100);
+              const safePhone = effectiveFallback.phone.trim().slice(0, 30);
+              if (safeName.length >= 2) {
+                await updateDoc(userRef, {
+                  fullName: safeName,
+                  phone: safePhone,
+                  updatedAt: serverTimestamp(),
+                });
+                resolvedProfile = { ...resolvedProfile, fullName: safeName, phone: safePhone };
+              }
+            }
+          } else {
+            let safeFullName = (
+              effectiveFallback.fullName?.trim() ||
+              user.displayName?.trim() ||
+              (normalizedEmail ? normalizedEmail.split('@')[0] : 'Consumer')
+            )
+              .trim()
+              .slice(0, 100);
+            if (safeFullName.length < 2) {
+              safeFullName = `${safeFullName} User`.trim();
+            }
+            const safePhone = (effectiveFallback.phone?.trim() || user.phoneNumber || '').slice(
+              0,
+              30
+            );
+            const newProfilePayload = {
+              uid: user.uid,
+              fullName: safeFullName,
+              email: normalizedEmail,
+              phone: safePhone,
+              role: (isBootstrap ? 'ADMIN' : 'USER') as 'USER' | 'ADMIN',
+              status: 'active' as const,
+              address: '',
+              meterNumber: '',
+              preferredCategory: 'Residential' as const,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            };
+            try {
+              await setDoc(userRef, newProfilePayload);
+              resolvedProfile = {
+                ...newProfilePayload,
+                createdAt: new Date(),
+                updatedAt: new Date(),
+              };
+            } catch (writeErr) {
+              const recheck = await getDoc(userRef).catch(() => null);
+              if (recheck && recheck.exists()) {
+                resolvedProfile = recheck.data() as UserProfile;
+              } else {
+                throw writeErr;
+              }
+            }
+          }
+        } catch (err) {
+          handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
+        } finally {
+          if (pending) {
+            pendingSignupRef.current = null;
+          }
+        }
+
+        return {
+          resolvedProfile: resolvedProfile!,
+          resolvedAdmin: existingAdmin,
+        };
+      })();
+
+      inFlightSyncRef.current.set(user.uid, run);
+      try {
+        return await run;
+      } finally {
+        inFlightSyncRef.current.delete(user.uid);
+      }
     },
     []
   );
@@ -225,6 +320,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     phone: string;
     password: string;
   }): Promise<UserProfile> => {
+    pendingSignupRef.current = {
+      email: params.email.trim().toLowerCase(),
+      fullName: params.fullName.trim(),
+      phone: params.phone.trim(),
+    };
     try {
       await setPersistence(auth, browserLocalPersistence);
       const cred = await createUserWithEmailAndPassword(
@@ -256,6 +356,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return resolvedProfile;
     } catch (err) {
+      pendingSignupRef.current = null;
       throw new Error(mapAuthError(err));
     }
   };
@@ -410,12 +511,38 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       await sendEmailVerification(auth.currentUser);
     } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/too-many-requests') {
+        throw new Error(
+          'A verification email was sent recently. Please check your inbox (or spam folder) and wait a few minutes before requesting another.'
+        );
+      }
       throw new Error(mapAuthError(err));
     }
   };
 
   const isBootstrapAdmin = isPrimaryAdminUser(firebaseUser);
   const isAdmin = isBootstrapAdmin || adminRecord?.status === 'active';
+  const adminPermissions: AdminPermission[] = isBootstrapAdmin
+    ? [...ALL_ADMIN_PERMISSIONS]
+    : adminRecord?.status === 'active'
+      ? adminRecord.accessLevel === 'SUPER_ADMIN' || !adminRecord.permissions?.length
+        ? [...ALL_ADMIN_PERMISSIONS]
+        : adminRecord.permissions
+      : [];
+  const adminRoleLabel = isBootstrapAdmin
+    ? 'Super Administrator'
+    : adminRecord?.roleLabel ||
+      (adminRecord?.accessLevel === 'SUPER_ADMIN' ? 'Super Administrator' : 'Authorized Admin');
+  const hasAdminPermission = useCallback(
+    (perm: AdminPermission): boolean => {
+      if (!isAdmin) return false;
+      if (isBootstrapAdmin || adminRecord?.accessLevel === 'SUPER_ADMIN') return true;
+      if (!adminRecord?.permissions?.length) return true;
+      return adminRecord.permissions.includes(perm);
+    },
+    [isAdmin, isBootstrapAdmin, adminRecord]
+  );
   const isDeactivated = Boolean(profile && profile.status === 'deactivated' && !isBootstrapAdmin);
 
   return (
@@ -426,6 +553,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         adminRecord,
         isAdmin,
         isBootstrapAdmin,
+        adminPermissions,
+        adminRoleLabel,
+        hasAdminPermission,
         isDeactivated,
         loading,
         settings,

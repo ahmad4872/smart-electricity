@@ -130,7 +130,7 @@ export default function App() {
             <Route
               path="/admin/manage-users"
               element={
-                <ProtectedAdminRoute>
+                <ProtectedAdminRoute requiredPermission={['manage_users', 'manage_admins']}>
                   <ManageUsersPage />
                 </ProtectedAdminRoute>
               }
@@ -138,7 +138,7 @@ export default function App() {
             <Route
               path="/admin/electricity-rates"
               element={
-                <ProtectedAdminRoute>
+                <ProtectedAdminRoute requiredPermission="manage_rates">
                   <AdminRatesPage />
                 </ProtectedAdminRoute>
               }
@@ -146,7 +146,7 @@ export default function App() {
             <Route
               path="/admin/bill-management"
               element={
-                <ProtectedAdminRoute>
+                <ProtectedAdminRoute requiredPermission="view_bills">
                   <AdminBillsPage />
                 </ProtectedAdminRoute>
               }
@@ -154,7 +154,7 @@ export default function App() {
             <Route
               path="/admin/notifications"
               element={
-                <ProtectedAdminRoute>
+                <ProtectedAdminRoute requiredPermission="manage_notifications">
                   <AdminNotificationsPage />
                 </ProtectedAdminRoute>
               }
@@ -162,7 +162,7 @@ export default function App() {
             <Route
               path="/admin/reports"
               element={
-                <ProtectedAdminRoute>
+                <ProtectedAdminRoute requiredPermission="manage_reports">
                   <AdminReportsPage />
                 </ProtectedAdminRoute>
               }
@@ -170,7 +170,7 @@ export default function App() {
             <Route
               path="/admin/saving-tips"
               element={
-                <ProtectedAdminRoute>
+                <ProtectedAdminRoute requiredPermission="manage_tips">
                   <AdminSavingTipsPage />
                 </ProtectedAdminRoute>
               }

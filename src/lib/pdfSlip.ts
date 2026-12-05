@@ -142,8 +142,34 @@ export function downloadBillSlipPDF(bill: BillRecord, settings?: SystemSettings 
   doc.setFontSize(16);
   doc.text(formatPKR(bill.totalAmount), pageWidth - 56, y + 30, { align: 'right' });
 
+  if (typeof bill.monthlyBudget === 'number' && typeof bill.budgetRemaining === 'number') {
+    y += 66;
+    doc.setTextColor(15, 23, 42);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    const balanceLabel =
+      bill.budgetRemaining >= 0
+        ? `Remaining Balance: +${formatPKR(bill.budgetRemaining)}`
+        : `Over Budget Deficit: -${formatPKR(Math.abs(bill.budgetRemaining))}`;
+    doc.text(
+      `Monthly Budget: ${formatPKR(bill.monthlyBudget)}   |   ${balanceLabel}`,
+      40,
+      y
+    );
+  }
+
+  if (bill.applianceSummary) {
+    y += 18;
+    doc.setTextColor(71, 85, 105);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.text('Appliances:', 40, y);
+    doc.setFont('helvetica', 'normal');
+    doc.text(bill.applianceSummary, 100, y, { maxWidth: pageWidth - 140 });
+  }
+
   if (bill.notes) {
-    y += 72;
+    y += 28;
     doc.setTextColor(71, 85, 105);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.5);

@@ -1,13 +1,24 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Save, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, Lock, Save, ShieldCheck } from 'lucide-react';
 import { DashboardLayout } from '../../components/Layout';
 import { useAuth } from '../../context/AuthContext';
 import { validateEmail, validatePhone } from '../../lib/validation';
 import { saveSystemSettings } from '../../services/firestoreService';
+import { ADMIN_PERMISSION_META } from '../../types';
 
 export const AdminSettingsPage: React.FC = () => {
-  const { firebaseUser, profile, adminRecord, isBootstrapAdmin, settings, refreshSettings } =
-    useAuth();
+  const {
+    firebaseUser,
+    profile,
+    adminRecord,
+    isBootstrapAdmin,
+    adminPermissions,
+    adminRoleLabel,
+    hasAdminPermission,
+    settings,
+    refreshSettings,
+  } = useAuth();
+  const canEditSettings = hasAdminPermission('manage_settings');
 
   const [projectName, setProjectName] = useState(settings.projectName);
   const [feederRegion, setFeederRegion] = useState(settings.feederRegion);
@@ -110,6 +121,10 @@ export const AdminSettingsPage: React.FC = () => {
               <span className="font-medium text-slate-900 break-all">{profile?.email}</span>
             </div>
             <div className="flex justify-between gap-2">
+              <span className="text-slate-500">Assigned Role:</span>
+              <span className="font-semibold text-emerald-700">{adminRoleLabel}</span>
+            </div>
+            <div className="flex justify-between gap-2">
               <span className="text-slate-500">Currency Standard:</span>
               <span className="font-mono font-semibold text-slate-900">PKR (Rs.)</span>
             </div>
@@ -118,6 +133,12 @@ export const AdminSettingsPage: React.FC = () => {
               <span className="font-semibold text-emerald-700">
                 {firebaseUser?.emailVerified ? 'Verified' : 'Standard'}
               </span>
+            </div>
+            <div className="pt-2 border-t border-slate-100">
+              <p className="text-slate-500 mb-1">Authorized Modules:</p>
+              <p className="text-slate-800 font-medium leading-relaxed">
+                {adminPermissions.map((p) => ADMIN_PERMISSION_META[p]?.label || p).join(' · ')}
+              </p>
             </div>
           </div>
         </div>
@@ -131,6 +152,16 @@ export const AdminSettingsPage: React.FC = () => {
             Changes saved here immediately update the Contact page, Footer, Bill Calculator defaults,
             and downloadable PDF slips.
           </p>
+
+          {!canEditSettings && (
+            <div className="mb-5 p-3.5 rounded-lg bg-amber-50 border border-amber-200 flex items-center gap-2 text-xs text-amber-900">
+              <Lock className="w-4 h-4 text-amber-700 shrink-0" />
+              <span>
+                Read-only view: your assigned role ({adminRoleLabel}) does not include the{' '}
+                <strong>System Settings</strong> permission.
+              </span>
+            </div>
+          )}
 
           {saved && (
             <div className="mb-5 p-3.5 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center gap-2 text-sm text-emerald-900">
@@ -266,7 +297,7 @@ export const AdminSettingsPage: React.FC = () => {
 
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || !canEditSettings}
               className="inline-flex items-center gap-2 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-lg disabled:opacity-60"
             >
               <Save className="w-4 h-4" />
